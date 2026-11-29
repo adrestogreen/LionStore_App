@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +67,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lionstore.app.project.NavState
+import lionstore.app.project.afm.AfmState
+import lionstore.app.project.afm.CartState
+import lionstore.app.project.afm.CatalogSection
+import lionstore.app.project.afm.CatalogState
+import lionstore.app.project.afm.ReceiptState
 import lionstore.app.project.server.TeamMember
 import lionstore.app.project.ui.Badge
 import lionstore.app.project.ui.C
@@ -99,178 +105,140 @@ import lionstore.app.project.ui.nunitoFamily
 import lionstore.app.project.ui.parseStampDate
 import lionstore.app.project.ui.plural
 import lionstore.app.project.ui.stampShort
+import lionstore.app.project.ui.uah
 
-// ---------- МАГАЗИН (товари) ----------
+// ---------- МАГАЗИН (каталог товарів: розділи → категорії → товари) ----------
 
 @Composable
 fun ShopListScreen(nav: NavState) {
-    var filter by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var showAddSection by remember { mutableStateOf(false) }
     DsScreen(
         title = "Магазин",
         navBar = { FloatingNavBar(Screen.SHOP) { nav.reset(it) } },
-        fab = {
-            Row(
-                Modifier
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(C.accBright)
-                    .clickable { nav.go(Screen.SALE) }
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                Icon(Icons.Rounded.ShoppingCart, contentDescription = null, tint = C.onAccBright, modifier = Modifier.size(22.dp))
-                Box(Modifier.size(21.dp).clip(CircleShape).background(C.amber), contentAlignment = Alignment.Center) {
-                    Text("3", fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 11.sp, color = C.onAccBright)
-                }
-            }
-        },
         trailing = {
-            IconGhostBtn(Icons.Rounded.TrendingUp, "Статистика розділу") { nav.go(Screen.STATS) }
+            IconGhostBtn(Icons.Rounded.TrendingUp, "Продажі і статистика") { nav.go(Screen.SALES) }
             Pill2Button("Клієнти", Icons.Rounded.People, ghost = true) { nav.go(Screen.CLIENTS) }
         },
-    ) {
-        SearchBar("", { }, "Пошук товарів", trailing = {
-            IconGhostBtn(Icons.Rounded.Search, "Усі фільтри")
-        })
-        PillButton(
-            "Інвентаризація", icon = Icons.Rounded.Inventory2,
-            filled = false, modifier = Modifier.fillMaxWidth(),
-            onClick = { nav.go(Screen.INVENTORY) },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Усі", selected = filter == 0) { filter = 0 }
-            Chip("Зарядки", selected = filter == 1) { filter = 1 }
-            Chip("Кабелі", selected = filter == 2) { filter = 2 }
-            Chip("Дисплеї", selected = filter == 3) { filter = 3 }
-            Chip("Чохли", selected = filter == 4) { filter = 4 }
-        }
-        Demo.products.forEach { p ->
-            ProductCard(p.code, p.category, p.name, p.desc, p.price, p.badge, p.badgeBg, p.badgeTx)
-        }
-        Note("+ ще 87 товарів")
-    }
-}
-
-@Composable
-fun ProductCard(code: String, category: String, name: String, desc: String, price: String, badge: String, badgeBg: Color, badgeTx: Color) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(C.card)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.size(24.dp).clip(CircleShape).background(C.accDark),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(code.take(2), fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 9.sp, color = C.accBright)
+        fab = {
+            if (CartState.positions > 0) {
+                Row(
+                    Modifier
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(C.accBright)
+                        .clickable { nav.go(Screen.SALE) }
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Icon(Icons.Rounded.ShoppingCart, contentDescription = "Кошик", tint = C.onAccBright, modifier = Modifier.size(22.dp))
+                    Text(
+                        "${CartState.itemsCount}",
+                        fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = C.onAccBright,
+                    )
+                }
             }
-            Text(
-                "код $code · $category",
-                fontFamily = monoFamily(), fontSize = 12.5.sp, color = C.muted,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Badge(badge, badgeBg, badgeTx)
-        }
-        Text(name, fontFamily = nunitoFamily(), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = C.onBg, modifier = Modifier.padding(top = 5.dp), maxLines = 1)
-        Text(
-            "$desc · $price",
-            fontFamily = nunitoFamily(), fontSize = 12.5.sp, color = C.bodyTx,
-            modifier = Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-// ---------- ПРОДАЖ ----------
-
-@Composable
-fun SaleScreen(nav: NavState) {
-    var printReceipt by remember { mutableStateOf(true) }
-    DsScreen(
-        title = "Продаж",
-        onBack = { nav.back() },
-        trailing = { IconGhostBtn(Icons.Rounded.Search, "Пошук товару") },
+        },
         bottomBar = {
-            PillButton("Оформити продаж", icon = Icons.Rounded.Check, onClick = {})
+            PillButton("Створити розділ", icon = Icons.Rounded.Add, onClick = { showAddSection = true })
         },
     ) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
-            val saleItems = listOf(
-                Triple("Кабель USB-C Baseus", "120 ₴ × 2 = 240 ₴", 2),
-                Triple("Скло iPhone 15 Pro", "75 ₴ (було 90 ₴) · тут", 1),
-                Triple("Запчастина: дисплей A54", "3 000 ₴ · талон #2417", 1),
-            )
-            saleItems.forEachIndexed { i, (name, info, qty) ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(name, fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = C.onBg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(info, fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
-                    }
-                    StepQty(qty)
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = C.muted, modifier = Modifier.size(16.dp))
-                }
-                if (i < saleItems.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
+        SearchBar(query, { query = it }, "Пошук товарів: назва · бренд · характеристика")
+        if (query.isNotBlank()) {
+            // глобальний пошук по каталогу (назва, бренд, значення характеристик, примітка)
+            val results = remember(query) { CatalogState.searchItems(query) }
+            InfoRow {
+                Text("знайдено: ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                Text("${results.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                Text(" ${plural(results.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
             }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(10.dp)) {
-            Segmented(listOf("− Знижка", "+ Надбавка"), 0) { }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
+                results.forEachIndexed { i, item ->
+                    CatalogItemRow(item, cart = true) {
+                        Selected.catItem = item.id
+                        nav.go(Screen.SHOP_ITEM)
+                    }
+                    if (i < results.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
+                }
+            }
+            if (results.isEmpty()) Note("Нічого не знайдено — спробуйте інше слово")
+        } else {
             Row(
-                Modifier.fillMaxWidth().padding(top = 9.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Chip("Процент")
-                Chip("Сума ₴", selected = true)
-                Chip("Кількість")
+                Pill2Button("Склад", Icons.Rounded.Inventory2, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.INVENTORY) }
+                Pill2Button("Послуги", Icons.Rounded.Build, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SERVICES) }
+                Pill2Button("Продажі", Icons.Rounded.Receipt, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SALES) }
             }
-            Text(
-                "кількісна — напр. 3+1",
-                fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted,
-                modifier = Modifier.padding(top = 7.dp),
-            )
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(10.dp)) {
-            Text("Знижка: 100 ₴ на кошик", fontFamily = nunitoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.bodyTx, modifier = Modifier.padding(vertical = 4.dp))
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("До сплати", fontFamily = nunitoFamily(), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = C.onBg)
-                Text("3 215 ₴", fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = C.accBright)
+            InfoRow {
+                Text("${CatalogState.sections.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                Text(" ${plural(CatalogState.sections.size, "розділ", "розділи", "розділів")} · ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                Text("${CatalogState.items.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                Text(" ${plural(CatalogState.items.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
             }
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(10.dp)) {
-            SaleRow("Продавець: Оля", "один на весь чек · або різний по позиціях")
-            SaleRow("Клієнт: не вказано", "опційно · в чек не друкується")
-            SaleRow("Оплата: готівка · фісальний", "готівка / карта / змішана · Checkbox → ФОП1")
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Друк чека", fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = C.onBg)
-                    Text("чек внутрішній · клієнт не друкується", fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
+            // сітка розділів (2 у ряд) — як у каталогах: картка з назвою та іконкою типу
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CatalogState.sections.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { s ->
+                            CatalogSectionCard(s, Modifier.weight(1f)) {
+                                Selected.catSection = s.id
+                                Selected.catFilters = emptyMap()
+                                Selected.catPriceMin = null
+                                Selected.catPriceMax = null
+                                nav.go(Screen.SHOP_SECTION)
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
-                Switch(checked = printReceipt, onCheckedChange = { printReceipt = it })
             }
+            if (CatalogState.sections.isEmpty()) Note("розділів ще немає — створіть перший кнопкою внизу")
+            Note("розділ → категорії → товари · характеристики розділу стають фільтрами")
+        }
+    }
+    if (showAddSection) {
+        ShopNameInputDialog(
+            title = "Новий розділ каталогу",
+            label = "Назва розділу",
+            placeholder = "напр. Зарядні пристрої",
+            onDismiss = { showAddSection = false },
+        ) {
+            CatalogState.addSection(it)
+            showAddSection = false
         }
     }
 }
 
+/** Картка розділу у сітці каталогу: назва + кількість + іконка за типом розділу (без фото — ТЗ 30.11). */
 @Composable
-fun SaleRow(title: String, sub: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun CatalogSectionCard(s: CatalogSection, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .heightIn(min = 108.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(C.card)
+            .clickable(onClick = onClick)
+            .padding(13.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = C.onBg)
-            Text(sub, fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
+        Column {
+            Text(
+                s.name,
+                fontFamily = nunitoFamily(), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = C.onBg,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${CatalogState.itemCount(s.id)} ${plural(CatalogState.itemCount(s.id), "товар", "товари", "товарів")}",
+                fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted,
+                modifier = Modifier.padding(top = 3.dp),
+            )
         }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = C.muted, modifier = Modifier.size(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Icon(catalogIcon(s), contentDescription = null, tint = C.accIco, modifier = Modifier.size(34.dp))
+        }
     }
 }
 
@@ -287,7 +255,9 @@ fun ClientsScreen(nav: NavState) {
         title = "Клієнти",
         onBack = { nav.back() },
         trailing = {
-            IconGhostBtn(Icons.Rounded.Refresh, "Оновити базу клієнтів") { ServerState.refreshClients() }
+            IconGhostBtn(Icons.Rounded.Refresh, "Оновити базу клієнтів") {
+                ServerState.refreshClients(onFail = { msg -> AfmState.showToast("Не вдалося оновити клієнтів: $msg") })
+            }
         },
         scrollable = false,
     ) {
@@ -302,8 +272,7 @@ fun ClientsScreen(nav: NavState) {
                     Text("${clients.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
                     Text(
                         if (ServerState.demoMode) " ${plural(clients.size, "клієнт", "клієнти", "клієнтів")} · демо: рахунок на льоту"
-                        else " ${plural(clients.size, "клієнт", "клієнти", "клієнтів")} · колекція clients" +
-                            (ServerState.clientsSynced?.let { " · оновлено ${stampShort(it)}" } ?: ""),
+                        else " ${plural(clients.size, "клієнт", "клієнти", "клієнтів")}",
                         fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted,
                     )
                 }
@@ -400,11 +369,13 @@ fun ClientDetailsScreen(nav: NavState) {
         }
         SectionHead("Історія звернень")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(8.dp)) {
-            // талони + замовлення клієнта, найсвіжіші вгорі
-            val history = buildList {
-                client.tickets.forEachIndexed { i, t -> add(Triple(t.dateTime, true, i)) }
-                client.orders.forEachIndexed { i, o -> add(Triple(o.dateTime, false, i)) }
-            }.sortedByDescending { runCatching { parseStampDate(it.first).toEpochDays() }.getOrDefault(0L) }
+            // талони + замовлення клієнта, найсвіжіші вгорі (рахуються один раз на клієнта)
+            val history = remember(client) {
+                buildList {
+                    client.tickets.forEachIndexed { i, t -> add(Triple(t.dateTime, true, i)) }
+                    client.orders.forEachIndexed { i, o -> add(Triple(o.dateTime, false, i)) }
+                }.sortedByDescending { runCatching { parseStampDate(it.first).toEpochDays() }.getOrDefault(0L) }
+            }
             if (history.isEmpty()) {
                 Text("Ще немає звернень", fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(6.dp))
             }
@@ -434,7 +405,47 @@ fun ClientDetailsScreen(nav: NavState) {
                 }
             }
         }
-        Note("покупки і борги — пізніше, разом з касою магазину")
+        // покупки з чеків магазину — прив'язка за телефоном (ТЗ 30.11)
+        val purchases = ReceiptState.receiptsOfPhone(client.phone)
+        SectionHead("Покупки (${purchases.size})")
+        if (purchases.isEmpty()) {
+            Note("покупок поки немає — зʼявляться після продажів з цим номером")
+        } else {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
+                purchases.forEachIndexed { i, r ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 9.dp)
+                            .clickable {
+                                Selected.receiptId = r.id
+                                nav.go(Screen.RECEIPT)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Чек #${r.id} · ${stampShort(r.stamp)}",
+                                fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.accBright,
+                            )
+                            Text(
+                                r.items.joinToString(", ") { "${it.name} ×${it.qty}" },
+                                fontFamily = nunitoFamily(), fontSize = 12.5.sp, color = C.onBg,
+                                modifier = Modifier.padding(top = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(uah(r.total), fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = C.onBg)
+                            val (bg, tx) = paymentBadgeColors(r.payment)
+                            Badge(paymentLabel(r.payment), bg, tx, modifier = Modifier.padding(top = 3.dp))
+                        }
+                    }
+                    if (i < purchases.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
+                }
+            }
+            Note("тап по чеку — деталі: ціни, гарантії до дати, продавці, оплата")
+        }
     }
 }
 
@@ -626,11 +637,10 @@ fun NewPurchaseScreen(nav: NavState) {
 
 // ---------- КОМАНДА (колекція team) ----------
 
-/** Діалог нового акаунта команди: імʼя, роль, телефон. */
+/** Діалог нового акаунта команди: імʼя і телефон (роль правиться тільки в базі MongoDB). */
 @Composable
 private fun TeamMemberDialog(onDismiss: () -> Unit, onAdd: (name: String, role: String, phone: String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -641,13 +651,12 @@ private fun TeamMemberDialog(onDismiss: () -> Unit, onAdd: (name: String, role: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 InputField("Імʼя", name, { name = it }, "Імʼя Прізвище")
-                InputField("Роль", role, { role = it }, "майстер · адмін")
                 InputField("Телефон", phone, { phone = it }, "+380…")
             }
         },
         confirmButton = {
             DialogTextBtn("Додати", accent = true, enabled = name.isNotBlank()) {
-                if (name.isNotBlank()) onAdd(name, role, phone)
+                if (name.isNotBlank()) onAdd(name, "", phone)
             }
         },
         dismissButton = { DialogTextBtn("Скасувати") { onDismiss() } },
@@ -670,7 +679,6 @@ fun TeamScreen(nav: NavState) {
             Icon(Icons.Rounded.Settings, contentDescription = null, tint = C.muted, modifier = Modifier.size(14.dp))
             Text("${ServerState.team.size} акаунтів · ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
             Text("$active активних", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
-            Text(" · колекція team", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(8.dp)) {
             ServerState.team.forEachIndexed { i, m ->
@@ -683,7 +691,7 @@ fun TeamScreen(nav: NavState) {
                     Column(Modifier.weight(1f)) {
                         Text(m.name, fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = C.onBg)
                         Text(
-                            listOf(m.role, m.phone).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "роль і телефон не вказані" },
+                            m.phone.ifBlank { "телефон не вказано" },
                             fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted,
                             modifier = Modifier.padding(top = 2.dp),
                         )

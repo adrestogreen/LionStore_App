@@ -119,6 +119,8 @@ object AfmState {
         initialized = true
         PartsState.init()
         InventoryState.init()
+        CatalogState.init()
+        ReceiptState.init()
 
         // відновити прайс (кеш може бути великий — у фоні)
         scope.launch {

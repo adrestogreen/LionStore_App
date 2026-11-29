@@ -18,7 +18,7 @@ enum class Screen {
     REPAIR, TICKET_DETAILS, NEW_TICKET, HANGS,
     PARTS, AFM, AFM_SEARCH, RECEIVE, AFM_CART, DEFECTS, PART_DETAILS, RETURN_ACT, AFM_ORDERS, AFM_ORDER_DETAILS, MONTH_FORM, BOX_LEDGER,
     ORDERS, ORDER_DETAILS, NEW_ORDER,
-    SHOP, SALE, CLIENTS, CLIENT_DETAILS, WARRANTY_CHECK, WARRANTY_LIST,
+    SHOP, SALE, CLIENTS, CLIENT_DETAILS, WARRANTY_CHECK, WARRANTY_LIST, SHOP_SECTION, SHOP_ITEM, SHOP_FILTERS, SERVICES, SALES, RECEIPT,
     INVENTORY, INV_SECTION, INV_CATEGORY, INV_ITEM,
     PURCHASES, NEW_PURCHASE,
     TEAM, STATS, NOTEBOOK, EARNINGS,
@@ -76,6 +76,9 @@ fun ticketShareText(t: Ticket): String {
 fun phoneKey(phone: String, name: String): String =
     phone.filter { it.isDigit() }.ifBlank { "ім:${name.trim().lowercase()}" }
 
+/** Останні 9 цифр номера — щоб «0671234567» і «+380 67 123 45 67» збіглися як один номер. */
+fun phoneLast9(phone: String): String = phone.filter { it.isDigit() }.takeLast(9)
+
 private fun stampEpochDay(stamp: String): Long =
     runCatching { parseStampDate(stamp).toEpochDays() }.getOrDefault(0L)
 
@@ -123,9 +126,10 @@ fun buildClients(tickets: List<Ticket>, orders: List<ShopOrder>): List<ClientRec
     }.sortedByDescending { it.lastEpochDay }
 }
 
-/** Поточний користувач прототипу (до акаунт-системи). */
+/** Поточний акаунт — встановлюється входом за телефоном (ServerState.loginWithPhone). */
 object AppState {
-    const val currentUser = "Юрій Ковальчук"
+    var currentUser by mutableStateOf("Юрій Коломієць")
+    var currentPhone by mutableStateOf("")
     val userFirstName: String get() = currentUser.substringBefore(" ")
     val userInitials: String get() = initialsOf(currentUser)
 }
@@ -301,7 +305,7 @@ object Demo {
     )
 
     val earnings = mutableStateListOf(
-        EarnEntry("Юрій Ковальчук", "2418", 700, "17.11.26 18:12"),
+        EarnEntry("Юрій Коломієць", "2418", 700, "17.11.26 18:12"),
         EarnEntry("Максим Ткачук", "2413", 850, "16.11.26 19:40"),
         EarnEntry("Оля Мороз", "2416", 200, "15.11.26 12:03"),
         EarnEntry("Андрій Кравець", "2414", 300, "14.11.26 17:20"),
@@ -335,7 +339,7 @@ object Demo {
     )
 
     val team = listOf(
-        MemberRow("Юрій Ковальчук", "ЮК", "адмін", "+380 67 123 45 67", true),
+        MemberRow("Юрій Коломієць", "ЮК", "адмін", "+380 67 123 45 67", true),
         MemberRow("Андрій Кравець", "АК", "майстер", "+380 99 111 22 33", true),
         MemberRow("Максим Ткачук", "МТ", "майстер", "+380 95 222 33 44", true),
         MemberRow("Оля Мороз", "ОМ", "майстер", "+380 96 333 44 55", true),
@@ -393,4 +397,10 @@ object Selected {
     var invSection: Int = 0            // індекс розділу інвентаризації
     var invCategory: Int = 0           // індекс категорії інвентаризації
     var invItem: Int = 0               // індекс запису інвентаризації
+    var catSection: Int = 0            // id розділу каталогу товарів
+    var catItem: Int = 0               // id товару каталогу
+    var catFilters: Map<String, Set<String>> = emptyMap()  // активні фільтри характеристик розділу
+    var catPriceMin: Int? = null       // фільтр ціни «від»
+    var catPriceMax: Int? = null       // фільтр ціни «до»
+    var receiptId: Int = 0             // id чека продажу
 }

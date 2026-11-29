@@ -76,7 +76,6 @@ import lionstore.app.project.ui.nowStamp
 import lionstore.app.project.ui.nunitoFamily
 import lionstore.app.project.ui.plural
 import lionstore.app.project.ui.ServerState
-import lionstore.app.project.ui.stampShort
 import lionstore.app.project.ui.uah
 
 // ---------- ЗАМОВЛЕННЯ (список) ----------
@@ -84,7 +83,7 @@ import lionstore.app.project.ui.uah
 @Composable
 fun OrdersListScreen(nav: NavState) {
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableIntStateOf(0) } // 0 Усі · 1 Нові · 2 Замовлені · 3 Готові · 4 Завершені
+    var filter by remember { mutableIntStateOf(0) } // 0 Активні · 1 Усі · 2 Нові · 3 Замовлені · 4 Готові · 5 Завершені
 
     // Рефреш — раз на сесію (init і так синкить на старті), не на кожне відкриття екрана
     LaunchedEffect(Unit) {
@@ -98,10 +97,12 @@ fun OrdersListScreen(nav: NavState) {
             haystack.contains(q) ||
             (q.isNotEmpty() && q.all { it.isDigit() } && o.phone.filter { it.isDigit() }.contains(q))
         val stOk = when (filter) {
-            1 -> o.status == Status.ORDER_NEW
-            2 -> o.status == Status.ORDERED
-            3 -> o.status == Status.ORDER_READY
-            4 -> o.status == Status.ORDER_DONE
+            0 -> o.status != Status.ORDER_DONE // активні — усе, крім завершених
+            1 -> true
+            2 -> o.status == Status.ORDER_NEW
+            3 -> o.status == Status.ORDERED
+            4 -> o.status == Status.ORDER_READY
+            5 -> o.status == Status.ORDER_DONE
             else -> true
         }
         qOk && stOk
@@ -151,11 +152,12 @@ fun OrdersListScreen(nav: NavState) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Chip("Усі", selected = filter == 0) { filter = 0 }
-                    Chip("Нові", selected = filter == 1) { filter = 1 }
-                    Chip("Замовлені", selected = filter == 2) { filter = 2 }
-                    Chip("Готові", selected = filter == 3) { filter = 3 }
-                    Chip("Завершені", selected = filter == 4) { filter = 4 }
+                    Chip("Активні", selected = filter == 0) { filter = 0 }
+                    Chip("Усі", selected = filter == 1) { filter = 1 }
+                    Chip("Нові", selected = filter == 2) { filter = 2 }
+                    Chip("Замовлені", selected = filter == 3) { filter = 3 }
+                    Chip("Готові", selected = filter == 4) { filter = 4 }
+                    Chip("Завершені", selected = filter == 5) { filter = 5 }
                 }
             }
             item(key = "info") {
@@ -165,8 +167,6 @@ fun OrdersListScreen(nav: NavState) {
                     Text(" ${plural(visible.size, "замовлення", "замовлення", "замовлень")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
                     if (ServerState.demoMode) {
                         Text("  · демо-дані", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.amber)
-                    } else if (ServerState.lastSync != null) {
-                        Text("  · синк ${stampShort(ServerState.lastSync!!)}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
                     }
                 }
             }

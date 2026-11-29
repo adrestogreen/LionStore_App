@@ -2,6 +2,8 @@ package lionstore.app.project.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,15 +62,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lionstore.app.project.NavState
 import lionstore.app.project.afm.AfmState
+import lionstore.app.project.ui.AppState
 import lionstore.app.project.ui.Badge
 import lionstore.app.project.ui.C
 import lionstore.app.project.ui.Chip
@@ -77,6 +84,7 @@ import lionstore.app.project.ui.FloatingNavBar
 import lionstore.app.project.ui.HistoryItem
 import lionstore.app.project.ui.IconGhostBtn
 import lionstore.app.project.ui.InfoRow
+import lionstore.app.project.ui.initialsOf
 import lionstore.app.project.ui.InputField
 import lionstore.app.project.ui.Note
 import lionstore.app.project.ui.Pill2Button
@@ -103,6 +111,13 @@ import lionstore.app.project.ui.nunitoFamily
 
 @Composable
 fun LoginScreen(nav: NavState) {
+    var phone by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    // сесія пристрою: акаунт уже підтверджений раніше — входимо одразу, без підтвердження
+    LaunchedEffect(ServerState.loggedIn) {
+        if (ServerState.loggedIn) nav.reset(Screen.REPAIR)
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -124,11 +139,12 @@ fun LoginScreen(nav: NavState) {
             color = C.onBg, modifier = Modifier.padding(top = 18.dp),
         )
         Text(
-            "Вхід за номером телефону.\nКод надійде від бота в Telegram.",
+            "Вхід за номером телефона акаунта.\nНомер звіряється з базою команди.",
             fontFamily = nunitoFamily(), fontSize = 14.sp, color = C.bodyTx,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
+        // номер: префікс «+38» показано одразу — користувач вводить з нуля (ТЗ 30.11)
         Row(
             Modifier
                 .fillMaxWidth()
@@ -138,27 +154,49 @@ fun LoginScreen(nav: NavState) {
                 .background(C.card)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("+380", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = C.onBg)
-            Text("67 123 45 67", fontFamily = monoFamily(), fontSize = 14.sp, color = C.muted)
-            Box(Modifier.width(2.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(C.accBright))
+            Text("+38", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = C.onBg)
+            Box(Modifier.weight(1f)) {
+                if (phone.isEmpty()) {
+                    Text("067 123 45 67", fontFamily = monoFamily(), fontSize = 14.sp, color = C.muted)
+                }
+                BasicTextField(
+                    value = phone,
+                    onValueChange = { phone = it.filter { c -> c.isDigit() || c == ' ' || c == '-' } },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = monoFamily(), fontSize = 14.5.sp, color = C.onBg),
+                    cursorBrush = SolidColor(C.accBright),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        error?.let {
+            Text(
+                it,
+                fontFamily = monoFamily(), fontSize = 12.sp, color = C.red,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            )
         }
         PillButton(
-            "Отримати код",
+            "Увійти",
             icon = Icons.Rounded.Send,
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            onClick = { nav.reset(Screen.REPAIR) },
+            onClick = {
+                error = null
+                ServerState.loginWithPhone(phone) { msg -> error = msg }
+            },
         )
         Text(
-            "код діє 5 хвилин · акаунт створює адмін\nнаступного разу вхід — без коду",
+            "акаунт створює адмін у «Команда» · вхід запам'ятовується\nна пристрої до виходу з акаунта або вимкнення доступу",
             fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
         )
         Spacer(Modifier.weight(1f))
         Text(
-            "v0.1.0-mvp · ФОП Степанюк К.С.",
+            "v0.17.0 · ФОП Степанюк К.С.",
             fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted,
             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
             textAlign = TextAlign.Center,
@@ -278,7 +316,7 @@ private fun ThemeMode.icon(): ImageVector = when (this) {
 
 @Composable
 fun SettingsScreen(nav: NavState) {
-    var fullMode by remember { mutableStateOf(true) }
+    var confirmLogout by remember { mutableStateOf(false) }
     // ---------- Дані AFM: логін/пароль зберігаються в памʼяті телефона ----------
     var afmLogin by remember { mutableStateOf(AfmState.loginName) }
     var afmPass by remember { mutableStateOf("") }
@@ -291,17 +329,22 @@ fun SettingsScreen(nav: NavState) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(C.card)
+                .clickable { confirmLogout = true }
                 .padding(11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Avatar("ЮК", size = 44)
+            Avatar(AppState.userInitials, size = 44)
             Column(Modifier.weight(1f)) {
-                Text("Юрій Ковальчук", fontFamily = nunitoFamily(), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = C.onBg)
-                Text("адмін · +380 67 123 45 67", fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
+                Text(AppState.currentUser, fontFamily = nunitoFamily(), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = C.onBg)
+                Text(
+                    AppState.currentPhone.ifBlank { "акаунт · вхід за номером телефону" },
+                    fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp),
+                )
             }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = C.muted, modifier = Modifier.size(19.dp))
         }
+        Note("тап по акаунту — вихід: наступний вхід за номером телефону")
         SectionHead("Вигляд")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 13.dp, vertical = 9.dp)) {
             Text("Тема", fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = C.onBg)
@@ -352,7 +395,7 @@ fun SettingsScreen(nav: NavState) {
         }
         SectionHead("Команда")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(2.dp)) {
-            SettingsRow(Icons.Rounded.Settings, "Акаунти та майстри", "5 активних акаунтів", true) { nav.go(Screen.TEAM) }
+            SettingsRow(Icons.Rounded.Settings, "Акаунти та майстри", "${ServerState.team.count { it.active }} активних акаунтів", true) { nav.go(Screen.TEAM) }
             SettingsRow(Icons.Rounded.Computer, "Друк-агент (ПК)", "чекі та гарантійні талони", true, value = "онлайн", valueColor = C.green)
         }
         SectionHead("Сервер LionStore · CRM")
@@ -389,7 +432,7 @@ fun SettingsScreen(nav: NavState) {
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
             Text(
-                "ключ вбудований у застосунок · наприкінці замінимо авторизацією через Telegram-коди",
+                "ключ вбудований у застосунок · тимчасовий захід — далі власна система входу",
                 fontFamily = monoFamily(), fontSize = 9.5.sp, color = C.muted,
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -437,35 +480,21 @@ fun SettingsScreen(nav: NavState) {
                 }
             }
         }
-        SectionHead("Адмін")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(2.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Повний функціонал", fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = C.onBg)
-                    Text("приховані зміни, записники", fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
-                }
-                Switch(checked = fullMode, onCheckedChange = { fullMode = it })
-            }
-            SettingsRow(Icons.Rounded.Build, "Місячна перевірка запчастин", "виправлення залишків пальцем", true) { nav.go(Screen.PARTS) }
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 13.dp).clickable { },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Бухгалтерія", fontFamily = nunitoFamily(), fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = C.onBg.copy(alpha = 0.55f))
-                    Text("лише для адміна", fontFamily = monoFamily(), fontSize = 11.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
-                }
-                Badge("скоро", C.neuBg, C.neuTx)
-            }
-        }
         SectionHead("Про додаток")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(2.dp)) {
-            SettingsRow(Icons.Rounded.Schedule, "Версія", "", false, value = "0.1.0-mvp")
+            SettingsRow(Icons.Rounded.Schedule, "Версія", "", false, value = "0.17.0")
+        }
+    }
+    if (confirmLogout) {
+        AlertDialogConfirm(
+            title = "Вийти з акаунта ${AppState.currentUser}?",
+            text = "Сесію на пристрої буде стерто. Наступний вхід — за номером телефону акаунта.",
+            confirmLabel = "Вийти",
+            onCancel = { confirmLogout = false },
+        ) {
+            confirmLogout = false
+            ServerState.logout()
+            nav.reset(Screen.LOGIN)
         }
     }
 }

@@ -682,18 +682,19 @@ private fun dropdownItems(
     }
 }
 
-/** Чіп-фільтр із випадаючим меню («Статус: усі активні ▾»). */
+/** Чіп-фільтр із випадаючим меню («Статус: усі активні ▾»); порожній prefix — у чіпі лише значення («Юрій ▾»). */
 @Composable
 fun DropdownChip(prefix: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val sel = selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))
     Box {
-        Chip("$prefix: ${options[selected]}", selected = true, chevron = true) { open = true }
+        Chip(if (prefix.isBlank()) options[sel] else "$prefix: ${options[sel]}", selected = true, chevron = true) { open = true }
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
             containerColor = C.cardHigh,
             shape = RoundedCornerShape(14.dp),
-            content = dropdownItems(options, selected, onSelect) { open = false },
+            content = dropdownItems(options, sel, onSelect) { open = false },
         )
     }
 }

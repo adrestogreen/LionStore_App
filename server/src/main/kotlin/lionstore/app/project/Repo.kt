@@ -49,14 +49,16 @@ class Repo(private val client: MongoClient, private val dbName: String) {
         // --- по-записний синк (POST /store/apply): дозволені колекції і поля ---
         val STORE_UPSERT = setOf(
             "inv_sections", "inv_categories", "inv_items", "inv_deliveries",
+            "cat_sections", "cat_categories", "cat_items",
             "team", "parts_stock", "parts_defects", "parts_returns", "parts_acts", "parts_usedlog",
         )
-        val STORE_INSERT = setOf("earnings", "inv_deliveries")
+        val STORE_INSERT = setOf("earnings", "inv_deliveries", "receipts")
         val STORE_DELETE = setOf(
             "inv_sections", "inv_categories", "inv_items", "inv_deliveries",
+            "cat_sections", "cat_categories", "cat_items",
             "team", "parts_stock", "parts_defects", "parts_returns", "parts_acts", "parts_usedlog",
         )
-        val STORE_META = setOf("inventory", "partsbox")
+        val STORE_META = setOf("inventory", "catalog", "partsbox")
         val STORE_FIELDS = setOf("id", "code", "name", "num")
 
         /** JsonPrimitive → значення для фільтра Mongo (рядок/число/логічне). */

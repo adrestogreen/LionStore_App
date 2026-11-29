@@ -107,9 +107,9 @@ private fun JsonObject.valuesField(name: String): List<Any> =
         (el as? JsonPrimitive)?.let { Repo.jsonValue(it) }
     } ?: emptyList()
 
-/** Параметри запиту: limit (1..500, дефолт 100), skip, довільні рядкові. */
+/** Параметри запиту: limit (1..5000, дефолт 100), skip, довільні рядкові. */
 private fun ApplicationCall.limitParam(): Int =
-    request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 100
+    request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 5000) ?: 100
 
 private fun ApplicationCall.skipParam(): Int =
     request.queryParameters["skip"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -416,6 +416,60 @@ fun Application.module() {
                 "deliveries" to "inv_deliveries",
             ).sumOf { (field, col) -> r.replaceAll(col, body.arrayField(field)) }
             r.putMeta("inventory", body.objField("meta"))
+            call.respond(JsonObject(mapOf("ok" to JsonPrimitive(true), "written" to JsonPrimitive(written))))
+        }
+
+        // ==================== КАТАЛОГ ТОВАРІВ (cat_sections / cat_categories / cat_items) ====================
+
+        get("/catalog") {
+            val r = repo ?: run {
+                call.respondText(errorBody("База не підключена"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+                return@get
+            }
+            call.respond(
+                JsonObject(
+                    mapOf(
+                        "sections" to JsonArray(r.readAll("cat_sections")),
+                        "categories" to JsonArray(r.readAll("cat_categories")),
+                        "items" to JsonArray(r.readAll("cat_items")),
+                        "meta" to r.getMeta("catalog"),
+                    ),
+                ),
+            )
+        }
+
+        post("/catalog/sync") {
+            val r = repo ?: run {
+                call.respondText(errorBody("База не підключена"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+                return@post
+            }
+            val body = call.receive<JsonObject>()
+            val written = listOf(
+                "sections" to "cat_sections",
+                "categories" to "cat_categories",
+                "items" to "cat_items",
+            ).sumOf { (field, col) -> r.replaceAll(col, body.arrayField(field)) }
+            r.putMeta("catalog", body.objField("meta"))
+            call.respond(JsonObject(mapOf("ok" to JsonPrimitive(true), "written" to JsonPrimitive(written))))
+        }
+
+        // ==================== ПРОДАЖІ (колекція receipts — чеки магазину) ====================
+
+        get("/receipts") {
+            val r = repo ?: run {
+                call.respondText(errorBody("База не підключена"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+                return@get
+            }
+            val items = r.readAll("receipts")
+            call.respond(JsonObject(mapOf("items" to JsonArray(items), "total" to JsonPrimitive(items.size.toLong()))))
+        }
+
+        post("/receipts/sync") {
+            val r = repo ?: run {
+                call.respondText(errorBody("База не підключена"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+                return@post
+            }
+            val written = r.replaceAll("receipts", call.receive<JsonObject>().arrayField("items"))
             call.respond(JsonObject(mapOf("ok" to JsonPrimitive(true), "written" to JsonPrimitive(written))))
         }
 

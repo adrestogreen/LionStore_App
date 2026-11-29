@@ -16,7 +16,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import lionstore.app.project.afm.CatalogSnapshot
 import lionstore.app.project.afm.InventorySnapshot
+import lionstore.app.project.afm.Receipt
 import lionstore.app.project.afm.PartDefect
 import lionstore.app.project.afm.PartReturn
 import lionstore.app.project.afm.PartStock
@@ -121,6 +123,9 @@ private data class ServerItemList(val items: List<EarnEntry> = emptyList())
 
 @Serializable
 private data class ServerTeamList(val items: List<TeamMember> = emptyList())
+
+@Serializable
+private data class ServerReceiptList(val items: List<Receipt> = emptyList())
 
 /** Знімок ящика запчастин для POST /partsbox/sync (collections parts_*). */
 @Serializable
@@ -291,6 +296,22 @@ class ServerClient(private val baseUrl: String, private val apiKey: String) {
 
     suspend fun syncInventory(s: InventorySnapshot) {
         exec(HttpMethod.Post, "/inventory/sync", body = json.encodeToString(InventorySnapshot.serializer(), s))
+    }
+
+    /** Каталог товарів магазину (колекції cat_*). */
+    suspend fun catalog(): CatalogSnapshot =
+        json.decodeFromString(exec(HttpMethod.Get, "/catalog"))
+
+    suspend fun syncCatalog(s: CatalogSnapshot) {
+        exec(HttpMethod.Post, "/catalog/sync", body = json.encodeToString(CatalogSnapshot.serializer(), s))
+    }
+
+    /** Чеки продажів магазину (колекція receipts, тільки додавання). */
+    suspend fun receipts(): List<Receipt> =
+        json.decodeFromString<ServerReceiptList>(exec(HttpMethod.Get, "/receipts")).items
+
+    suspend fun syncReceipts(items: List<Receipt>) {
+        exec(HttpMethod.Post, "/receipts/sync", body = json.encodeToString(ServerReceiptList(items)))
     }
 
     suspend fun earnings(): List<EarnEntry> =

@@ -23,6 +23,9 @@ import lionstore.app.project.ui.screens.AfmHomeScreen
 import lionstore.app.project.ui.screens.AfmOrderDetailsScreen
 import lionstore.app.project.ui.screens.AfmOrdersScreen
 import lionstore.app.project.ui.screens.AfmSearchScreen
+import lionstore.app.project.ui.screens.CatalogFiltersScreen
+import lionstore.app.project.ui.screens.CatalogItemScreen
+import lionstore.app.project.ui.screens.CatalogSectionScreen
 import lionstore.app.project.ui.screens.ClientsScreen
 import lionstore.app.project.ui.screens.ClientDetailsScreen
 import lionstore.app.project.ui.screens.DefectsScreen
@@ -46,8 +49,11 @@ import lionstore.app.project.ui.screens.PartDetailsScreen
 import lionstore.app.project.ui.screens.PurchasesScreen
 import lionstore.app.project.ui.screens.RepairListScreen
 import lionstore.app.project.ui.screens.ReceiveScreen
+import lionstore.app.project.ui.screens.ReceiptDetailsScreen
 import lionstore.app.project.ui.screens.ReturnActScreen
-import lionstore.app.project.ui.screens.SaleScreen
+import lionstore.app.project.ui.screens.CartScreen
+import lionstore.app.project.ui.screens.SalesHistoryScreen
+import lionstore.app.project.ui.screens.ServicesScreen
 import lionstore.app.project.ui.screens.SettingsScreen
 import lionstore.app.project.ui.screens.ShopListScreen
 import lionstore.app.project.ui.screens.StatsScreen
@@ -91,6 +97,8 @@ fun App() {
         BackNavHandler(nav)
         // ініціалізація AFM/ящика запчастин і серверного клієнта (ідемпотентна; на Android ще й з MainActivity)
         remember { AfmState.init(); ServerState.init() }
+        // сесію анульовано (акаунт вимкнено/видалено в базі) — повертаємо на екран входу
+        if (!ServerState.loggedIn && nav.stack.first() != Screen.LOGIN) nav.reset(Screen.LOGIN)
         Surface(modifier = Modifier.fillMaxSize(), color = C.bg) {
             Box(
                 Modifier.fillMaxSize().background(C.bg),
@@ -123,7 +131,13 @@ fun App() {
                         Screen.ORDER_DETAILS -> OrderDetailsScreen(nav)
                         Screen.NEW_ORDER -> NewOrderScreen(nav)
                         Screen.SHOP -> ShopListScreen(nav)
-                        Screen.SALE -> SaleScreen(nav)
+                        Screen.SHOP_SECTION -> CatalogSectionScreen(nav)
+                        Screen.SHOP_ITEM -> CatalogItemScreen(nav)
+                        Screen.SHOP_FILTERS -> CatalogFiltersScreen(nav)
+                        Screen.SERVICES -> ServicesScreen(nav)
+                        Screen.SALE -> CartScreen(nav)
+                        Screen.SALES -> SalesHistoryScreen(nav)
+                        Screen.RECEIPT -> ReceiptDetailsScreen(nav)
                         Screen.CLIENTS -> ClientsScreen(nav)
                         Screen.CLIENT_DETAILS -> ClientDetailsScreen(nav)
                         Screen.WARRANTY_CHECK -> WarrantyCheckScreen(nav)

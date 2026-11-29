@@ -144,7 +144,7 @@ private val repairStatusFilters: List<Pair<String, (Ticket) -> Boolean>> = listO
 @Composable
 fun RepairListScreen(nav: NavState) {
     var query by remember { mutableStateOf("") }
-    var statusIdx by remember { mutableIntStateOf(0) } // дефолт — «Усі талони»
+    var statusIdx by remember { mutableIntStateOf(1) } // дефолт — «Усі активні» (завершені — окремим фільтром)
     var execIdx by remember { mutableIntStateOf(0) }
 
     // жива база: при вході в розділ підтягуємо свіжі дані з сервера
@@ -154,11 +154,15 @@ fun RepairListScreen(nav: NavState) {
         if (!ServerState.demoMode && ServerState.lastSync == null && !ServerState.syncing) ServerState.refresh()
     }
 
-    val execOptions = listOf("Я", "Усі виконавці") + ServerState.tickets.map { it.master }.distinct()
-    val execName = when (execIdx) {
-        0 -> AppState.userFirstName // за замовчуванням — тільки талони поточного користувача
+    // виконавці — канонічний список з бази (/workers): поточний акаунт першим, поняття «Я» немає
+    val execOptions = remember(ServerState.workers, AppState.currentUser) {
+        listOf(AppState.userFirstName, "Усі виконавці") + ServerState.workers.filter { it != AppState.userFirstName }
+    }
+    val execSel = execIdx.coerceIn(0, execOptions.lastIndex)
+    val execName = when (execSel) {
+        0 -> AppState.userFirstName // за замовчуванням — тільки талони поточного акаунта
         1 -> null                   // усі виконавці
-        else -> execOptions[execIdx]
+        else -> execOptions[execSel]
     }
 
     val q = query.trim().lowercase()
@@ -216,7 +220,7 @@ fun RepairListScreen(nav: NavState) {
             item(key = "chips") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DropdownChip("Статус", repairStatusFilters.map { it.first }, statusIdx) { statusIdx = it }
-                    DropdownChip("Виконавець", execOptions, execIdx) { execIdx = it }
+                    DropdownChip("", execOptions, execSel) { execIdx = it }
                 }
             }
             item(key = "info") {
@@ -226,8 +230,6 @@ fun RepairListScreen(nav: NavState) {
                     Text(" ${plural(visible.size, "талон", "талони", "талонів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
                     if (ServerState.demoMode) {
                         Text("  · демо-дані", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.amber)
-                    } else if (ServerState.lastSync != null) {
-                        Text("  · синк ${stampShort(ServerState.lastSync!!)}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
                     }
                 }
             }

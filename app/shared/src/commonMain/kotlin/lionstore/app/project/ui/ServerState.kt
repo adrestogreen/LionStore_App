@@ -18,17 +18,21 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import lionstore.app.project.afm.AfmFiles
 import lionstore.app.project.afm.AfmState
+import lionstore.app.project.afm.CatalogState
 import lionstore.app.project.afm.InventoryState
+import lionstore.app.project.afm.ReceiptState
 import lionstore.app.project.afm.PartsState
 import lionstore.app.project.afm.deltaDelete
 import lionstore.app.project.afm.deltaInsert
 import lionstore.app.project.afm.deltaUpsert
 import lionstore.app.project.server.ServerClient
 import lionstore.app.project.server.ServerClientDoc
+import lionstore.app.project.server.ServerOrderDto
 import lionstore.app.project.server.ServerOrderRequest
 import lionstore.app.project.server.ServerOrderUpdate
 import lionstore.app.project.server.ServerPartsMeta
 import lionstore.app.project.server.ServerPartsSnapshot
+import lionstore.app.project.server.ServerRepairDto
 import lionstore.app.project.server.ServerRepairRequest
 import lionstore.app.project.server.ServerRepairUpdate
 import lionstore.app.project.server.TeamMember
@@ -103,6 +107,7 @@ object ServerState {
 
     private const val CONFIG_FILE = "server.json"
     private const val LOCAL_FILE = "lionstore_local.json"
+    private const val TICKETS_CACHE_FILE = "lionstore_cache.json"
 
     /**
      * Вбудований сервер і API-ключ: застосунок підключається до живої бази
@@ -130,6 +135,12 @@ object ServerState {
     var workers by mutableStateOf<List<String>>(emptyList()); private set
     var clientsSynced by mutableStateOf<String?>(null); private set
 
+    /** Сесія акаунта: true — акаунт підтверджений збігом телефону, вхід відкритий. */
+    var loggedIn by mutableStateOf(false); private set
+    private var session: AccountSession? = null
+    private var clientsCache: List<ClientRecord>? = null
+    private var clientsCacheKey: List<Any?>? = null
+
     private var server: ServerClient? = null
     private var initialized = false
 
@@ -143,6 +154,18 @@ object ServerState {
         val overlays: Map<String, TicketOverlay> = emptyMap(),
         val orderOverlays: Map<String, TicketOverlay> = emptyMap(),
         val team: List<TeamMember> = emptyList(),
+        val session: AccountSession? = null,
+    )
+
+    /** Акаунт, підтверджений збігом телефону з колекцією team (тимчасовий вхід). */
+    @Serializable
+    private data class AccountSession(val name: String = "", val phone: String = "")
+
+    /** Дисковий кеш останнього знімка талонів/замовлень — миттєвий старт списків. */
+    @Serializable
+    private data class TicketCache(
+        val repairs: List<ServerRepairDto> = emptyList(),
+        val orders: List<ServerOrderDto> = emptyList(),
     )
 
     @Serializable
@@ -165,6 +188,13 @@ object ServerState {
             local.overlays.forEach { (k, v) -> overlays[k] = v }
             local.orderOverlays.forEach { (k, v) -> orderOverlays[k] = v }
             team.addAll(local.team)
+        }
+        session = local?.session
+        if (session != null) {
+            // збережена сесія пристрою — входимо одразу без номера (ТЗ 30.11);
+            // валідність перевіриться validateSession() при завантаженні team
+            applySession()
+            loggedIn = true
         }
 
         // веб-платформи (CORS) — одразу демо; Android/Desktop — вбудований сервер
@@ -189,6 +219,7 @@ object ServerState {
         server = ServerClient(baseUrl, apiKey)
         demoMode = false
         armSyncHooks()
+        loadTicketCache()
         refresh()
     }
 
@@ -200,6 +231,8 @@ object ServerState {
     private fun armSyncHooks() {
         InventoryState.afterChange = { pushInventoryDelta() }
         PartsState.afterChange = { pushPartsBoxDelta() }
+        CatalogState.afterChange = { pushCatalogDelta() }
+        ReceiptState.afterChange = { pushReceiptsDelta() }
     }
 
     private fun loadDemo() {
@@ -209,6 +242,7 @@ object ServerState {
         orders.addAll(Demo.orders.map { applyOrderOverlay(it) })
         workers = Demo.team.filter { it.active }.map { it.name.substringBefore(" ") }
         if (team.isEmpty()) team.addAll(Demo.team.map { TeamMember(it.name, it.role, it.phone, it.active) })
+        validateSession()
     }
 
     /** Підключення до сервера (Налаштування → «Сервер LionStore»). */
@@ -248,12 +282,13 @@ object ServerState {
         error = null
         scope.launch {
             try {
-                val rl = c.repairs(limit = 500)
+                // повний список: усі талони й замовлення одним запитом (ліміт сервера 5000)
+                val rl = c.repairs(limit = 5000)
                 tickets.clear()
                 rl.items.forEach { d ->
                     if (d.receiptStatus != "Скасований") tickets.add(applyOverlay(mapRepair(d)))
                 }
-                val ol = c.orders(limit = 500)
+                val ol = c.orders(limit = 5000)
                 orders.clear()
                 ol.items.forEach { d ->
                     if (d.receiptStatus != "Скасований") orders.add(applyOrderOverlay(mapOrder(d)))
@@ -261,6 +296,7 @@ object ServerState {
                 workers = runCatching { c.workers() }.getOrDefault(workers)
                 lastSync = nowStamp()
                 connectionOk = true
+                runCatching { AfmFiles.write(TICKETS_CACHE_FILE, json.encodeToString(TicketCache(rl.items, ol.items))) }
                 loadAuxiliary(c)
             } catch (e: Exception) {
                 error = "Сервер: ${e.message ?: e::class.simpleName}"
@@ -278,8 +314,9 @@ object ServerState {
     private suspend fun loadAuxiliary(c: ServerClient) {
         // клієнти
         runCatching {
+            val docs = c.clients().items
             clientDocs.clear()
-            clientDocs.addAll(c.clients().items)
+            clientDocs.addAll(docs)
             clientsSynced = nowStamp()
         }
         // команда: порожня на сервері → заливаємо склад, далі завжди читаємо сервер
@@ -291,6 +328,13 @@ object ServerState {
             } else {
                 team.clear(); team.addAll(t)
             }
+            // разова правка бази: перший акаунт колись засіявся як «Юрій Ковальчук» — це Юрій Коломієць
+            val wrong = team.indexOfFirst { it.name == "Юрій Ковальчук" }
+            if (wrong >= 0) {
+                team[wrong] = team[wrong].copy(name = "Юрій Коломієць")
+                pushTeamUpsert(team[wrong])
+            }
+            validateSession()
         }
         // заробіток: порожній на сервері + є локальні записи → міграція
         runCatching {
@@ -311,6 +355,24 @@ object ServerState {
                 InventoryState.loadFrom(snap)
             }
         }
+        // каталог товарів: порожній на сервері + є стартові розділи локально → заливаємо
+        runCatching {
+            val snap = c.catalog()
+            if (snap.sections.isEmpty() && snap.items.isEmpty()) {
+                if (CatalogState.sections.isNotEmpty()) c.syncCatalog(CatalogState.snapshot())
+            } else {
+                CatalogState.loadFrom(snap)
+            }
+        }
+        // продажі (чеки): порожні на сервері + є локальні → міграція; далі сервер — джерело
+        runCatching {
+            val remote = c.receipts()
+            if (remote.isEmpty() && ReceiptState.receipts.isNotEmpty()) {
+                c.syncReceipts(ReceiptState.receipts.toList())
+            } else if (remote.isNotEmpty()) {
+                ReceiptState.loadFrom(ReceiptState.ReceiptSnapshot(remote))
+            }
+        }
         // ящик запчастин: те саме
         runCatching {
             val snap = c.partsBox()
@@ -327,20 +389,40 @@ object ServerState {
 
     // ---------- власні колекції CRM: клієнти ----------
 
-    /** Список клієнтів: сервер — колекція clients; демо — рахунок на льоту. */
-    fun clientRecords(): List<ClientRecord> =
-        if (demoMode) {
+    /**
+     * Список клієнтів: сервер — колекція clients; демо — рахунок на льоту.
+     * Рахується один раз і кешується за відбитком даних: раніше перебирався на
+     * КОЖНІЙ рекомпозиції (клієнти × талони ≈ мільйон операцій), через що
+     * «Клієнти», відкриття клієнта і Назад помітно гальмували.
+     */
+    fun clientRecords(): List<ClientRecord> {
+        val key = listOf(
+            demoMode, clientDocs.size,
+            tickets.size, tickets.firstOrNull()?.num, tickets.lastOrNull()?.num,
+            orders.size, orders.firstOrNull()?.num, orders.lastOrNull()?.num,
+        )
+        clientsCache?.takeIf { clientsCacheKey == key }?.let { return it }
+        val computed = if (demoMode) {
             buildClients(tickets.toList(), orders.toList())
         } else {
+            // індекс за номером талона/замовлення: O(N + T) замість N×T
+            val tByNum = HashMap<Int, MutableList<Ticket>>()
+            tickets.forEach { t -> t.num.toIntOrNull()?.let { n -> tByNum.getOrPut(n) { ArrayList() }.add(t) } }
+            val oByNum = HashMap<Int, MutableList<ShopOrder>>()
+            orders.forEach { o -> o.num.toIntOrNull()?.let { n -> oByNum.getOrPut(n) { ArrayList() }.add(o) } }
             clientDocs.map { d ->
                 ClientRecord(
                     name = d.name,
                     phone = d.phone,
-                    tickets = tickets.filter { (it.num.toIntOrNull() ?: -1) in d.ticketNums },
-                    orders = orders.filter { (it.num.toIntOrNull() ?: -1) in d.orderNums },
+                    tickets = d.ticketNums.mapNotNull { tByNum[it] }.flatten(),
+                    orders = d.orderNums.mapNotNull { oByNum[it] }.flatten(),
                 )
             }
         }
+        clientsCacheKey = key
+        clientsCache = computed
+        return computed
+    }
 
     /** Дія «Оновити базу клієнтів»: сервер перебудовує колекцію з талонів і замовлень. */
     fun refreshClients(onFail: (String) -> Unit = {}) {
@@ -349,8 +431,10 @@ object ServerState {
         scope.launch {
             try {
                 c.syncClients()
+                // спершу тягнемо, потім підмінюємо: список не «пропадає», якщо запит упав
+                val docs = c.clients().items
                 clientDocs.clear()
-                clientDocs.addAll(c.clients().items)
+                clientDocs.addAll(docs)
                 clientsSynced = nowStamp()
                 AfmState.showToast("Клієнти оновлено: ${clientDocs.size}")
             } catch (e: Exception) {
@@ -366,8 +450,9 @@ object ServerState {
             runCatching {
                 server?.let { c ->
                     c.syncClients()
+                    val docs = c.clients().items
                     clientDocs.clear()
-                    clientDocs.addAll(c.clients().items)
+                    clientDocs.addAll(docs)
                     clientsSynced = nowStamp()
                 }
             }
@@ -402,6 +487,22 @@ object ServerState {
         if (demoMode) return
         val c = server ?: return
         val ops = PartsState.drainPendingOps()
+        if (ops.isEmpty()) return
+        scope.launch { runCatching { c.applyStoreOps(ops) } }
+    }
+
+    private fun pushCatalogDelta() {
+        if (demoMode) return
+        val c = server ?: return
+        val ops = CatalogState.drainPendingOps()
+        if (ops.isEmpty()) return
+        scope.launch { runCatching { c.applyStoreOps(ops) } }
+    }
+
+    private fun pushReceiptsDelta() {
+        if (demoMode) return
+        val c = server ?: return
+        val ops = ReceiptState.drainPendingOps()
         if (ops.isEmpty()) return
         scope.launch { runCatching { c.applyStoreOps(ops) } }
     }
@@ -490,8 +591,82 @@ object ServerState {
     }
 
     private fun persistLocal() {
-        val f = LocalFile(earnings.toList(), overlays.toMap(), orderOverlays.toMap())
+        val f = LocalFile(
+            earnings = earnings.toList(),
+            overlays = overlays.toMap(),
+            orderOverlays = orderOverlays.toMap(),
+            session = session,
+        )
         AfmFiles.write(LOCAL_FILE, runCatching { json.encodeToString(f) }.getOrDefault(""))
+    }
+
+    /** Дисковий кеш знімка: список талонів/замовлень малюється одразу при запуску,
+     *  свіжі дані підтягуються з сервера у фоні (миттєвий старт — ТЗ 29.11). */
+    private fun loadTicketCache() {
+        val raw = AfmFiles.read(TICKETS_CACHE_FILE) ?: return
+        val cache = runCatching { json.decodeFromString<TicketCache>(raw) }.getOrNull() ?: return
+        tickets.clear()
+        cache.repairs.forEach { d ->
+            if (d.receiptStatus != "Скасований") tickets.add(applyOverlay(mapRepair(d)))
+        }
+        orders.clear()
+        cache.orders.forEach { d ->
+            if (d.receiptStatus != "Скасований") orders.add(applyOrderOverlay(mapOrder(d)))
+        }
+    }
+
+    // ---------- вхід за телефоном акаунта (тимчасово, до власного способу входу) ----------
+
+    /**
+     * Вхід: номер телефону звіряється з активними акаунтами колекції team;
+     * збіг відкриває саме цей акаунт. Сесія зберігається на пристрої —
+     * наступні входи без підтвердження, поки не відбудеться вихід з акаунта
+     * або адмін не вимкне акаунт у базі.
+     */
+    fun loginWithPhone(phone: String, onFail: (String) -> Unit) {
+        val num = phoneLast9(phone)
+        if (num.length < 9) { onFail("Введіть повний номер телефону"); return }
+        if (team.isEmpty() && !demoMode) {
+            onFail("Акаунти ще не завантажено — перевірте інтернет і спробуйте ще раз"); return
+        }
+        val m = team.firstOrNull { it.active && phoneLast9(it.phone) == num }
+        if (m == null) {
+            onFail("Акаунт з таким номером не знайдено · акаунти додає адмін у «Команда»"); return
+        }
+        session = AccountSession(m.name, m.phone)
+        loggedIn = true
+        applySession()
+        persistLocal()
+    }
+
+    /** Вихід з акаунта: сесія пристрою стирається, наступний вхід — за номером телефону. */
+    fun logout() {
+        session = null
+        loggedIn = false
+        persistLocal()
+    }
+
+    private fun applySession() {
+        val s = session ?: return
+        AppState.currentUser = s.name
+        AppState.currentPhone = s.phone
+    }
+
+    /** Перевірка сесії проти колекції team: акаунт вимкнено/видалили → сесія скидається. */
+    private fun validateSession() {
+        val s = session ?: return
+        val m = team.firstOrNull { it.active && phoneLast9(it.phone) == phoneLast9(s.phone) }
+        if (m == null) {
+            session = null
+            loggedIn = false
+            persistLocal()
+        } else {
+            if (m.name != s.name || m.phone != s.phone) {
+                session = AccountSession(m.name, m.phone)
+                persistLocal()
+            }
+            applySession()
+        }
     }
 
     private fun nextTicketNum(): Int =
