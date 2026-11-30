@@ -113,6 +113,9 @@ import lionstore.app.project.ui.uah
 fun ShopListScreen(nav: NavState) {
     var query by remember { mutableStateOf("") }
     var showAddSection by remember { mutableStateOf(false) }
+    // пошук і сітка розділів — поза LazyColumn (remember недоступний у LazyListScope)
+    val results = remember(query, CatalogState.dataVersion) { CatalogState.searchItems(query) }
+    val sectionRows = CatalogState.sections.chunked(2)
     DsScreen(
         title = "Магазин",
         navBar = { FloatingNavBar(Screen.SHOP) { nav.reset(it) } },
@@ -120,19 +123,20 @@ fun ShopListScreen(nav: NavState) {
             IconGhostBtn(Icons.Rounded.TrendingUp, "Продажі і статистика") { nav.go(Screen.SALES) }
             Pill2Button("Клієнти", Icons.Rounded.People, ghost = true) { nav.go(Screen.CLIENTS) }
         },
+        // кошик — завжди праворуч знизу над навбаром (ТЗ 30.11); цифра — коли щось обрано
         fab = {
-            if (CartState.positions > 0) {
-                Row(
-                    Modifier
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(C.accBright)
-                        .clickable { nav.go(Screen.SALE) }
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Icon(Icons.Rounded.ShoppingCart, contentDescription = "Кошик", tint = C.onAccBright, modifier = Modifier.size(22.dp))
+            Row(
+                Modifier
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(C.accBright)
+                    .clickable { nav.go(Screen.SALE) }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Icon(Icons.Rounded.ShoppingCart, contentDescription = "Кошик", tint = C.onAccBright, modifier = Modifier.size(22.dp))
+                if (CartState.itemsCount > 0) {
                     Text(
                         "${CartState.itemsCount}",
                         fontFamily = monoFamily(), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = C.onAccBright,
@@ -143,44 +147,60 @@ fun ShopListScreen(nav: NavState) {
         bottomBar = {
             PillButton("Створити розділ", icon = Icons.Rounded.Add, onClick = { showAddSection = true })
         },
+        scrollable = false,
     ) {
-        SearchBar(query, { query = it }, "Пошук товарів: назва · бренд · характеристика")
-        if (query.isNotBlank()) {
-            // глобальний пошук по каталогу (назва, бренд, значення характеристик, примітка)
-            val results = remember(query) { CatalogState.searchItems(query) }
-            InfoRow {
-                Text("знайдено: ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-                Text("${results.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
-                Text(" ${plural(results.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-            }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
-                results.forEachIndexed { i, item ->
-                    CatalogItemRow(item, cart = true) {
-                        Selected.catItem = item.id
-                        nav.go(Screen.SHOP_ITEM)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "search") { SearchBar(query, { query = it }, "Пошук товарів: назва · бренд · характеристика") }
+            if (query.isNotBlank()) {
+                // глобальний пошук по каталогу (назва, бренд, значення характеристик, примітка) — лінивий список
+                item(key = "info") {
+                    InfoRow {
+                        Text("знайдено: ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                        Text("${results.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                        Text(" ${plural(results.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
                     }
-                    if (i < results.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
                 }
-            }
-            if (results.isEmpty()) Note("Нічого не знайдено — спробуйте інше слово")
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Pill2Button("Склад", Icons.Rounded.Inventory2, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.INVENTORY) }
-                Pill2Button("Послуги", Icons.Rounded.Build, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SERVICES) }
-                Pill2Button("Продажі", Icons.Rounded.Receipt, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SALES) }
-            }
-            InfoRow {
-                Text("${CatalogState.sections.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
-                Text(" ${plural(CatalogState.sections.size, "розділ", "розділи", "розділів")} · ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-                Text("${CatalogState.items.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
-                Text(" ${plural(CatalogState.items.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-            }
-            // сітка розділів (2 у ряд) — як у каталогах: картка з назвою та іконкою типу
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CatalogState.sections.chunked(2).forEach { row ->
+                items(results, key = { "s${it.id}" }) { item ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(C.card)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        CatalogItemRow(item, cart = true) {
+                            Selected.catItem = item.id
+                            nav.go(Screen.SHOP_ITEM)
+                        }
+                    }
+                }
+                if (results.isEmpty()) item(key = "empty") { Note("Нічого не знайдено — спробуйте інше слово") }
+            } else {
+                item(key = "pills") {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Pill2Button("Склад", Icons.Rounded.Inventory2, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.INVENTORY) }
+                        Pill2Button("Послуги", Icons.Rounded.Build, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SERVICES) }
+                        Pill2Button("Продажі", Icons.Rounded.Receipt, ghost = true, modifier = Modifier.weight(1f)) { nav.go(Screen.SALES) }
+                    }
+                }
+                item(key = "info") {
+                    InfoRow {
+                        Text("${CatalogState.sections.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                        Text(" ${plural(CatalogState.sections.size, "розділ", "розділи", "розділів")} · ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                        Text("${CatalogState.items.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                        Text(" ${plural(CatalogState.items.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                    }
+                }
+                // сітка розділів (2 у ряд) — як у каталогах: картка з назвою та іконкою типу
+                items(sectionRows.size, key = { "sr$it" }) { idx ->
+                    val row = sectionRows[idx]
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { s ->
                             CatalogSectionCard(s, Modifier.weight(1f)) {
@@ -194,9 +214,9 @@ fun ShopListScreen(nav: NavState) {
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (CatalogState.sections.isEmpty()) item(key = "empty") { Note("розділів ще немає — створіть перший кнопкою внизу") }
+                item(key = "note") { Note("розділ → категорії → товари · характеристики розділу стають фільтрами") }
             }
-            if (CatalogState.sections.isEmpty()) Note("розділів ще немає — створіть перший кнопкою внизу")
-            Note("розділ → категорії → товари · характеристики розділу стають фільтрами")
         }
     }
     if (showAddSection) {

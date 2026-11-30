@@ -3,13 +3,17 @@ package lionstore.app.project.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,7 +41,6 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Storefront
@@ -491,79 +494,98 @@ fun CatalogSectionScreen(nav: NavState) {
                 }
                 RoundIconBtn(Icons.Rounded.Delete, "Видалити розділ", bg = C.redBg, tint = C.red, onClick = { confirmDelete = true })
             }
-            IconGhostBtn(Icons.Rounded.ShoppingCart, "Кошик") { nav.go(Screen.SALE) }
         },
         bottomBar = {
             if (section != null) {
                 PillButton("Додати товар", icon = Icons.Rounded.Add, onClick = { showAddItem = true })
             }
         },
+        scrollable = false,
     ) {
         if (section == null) {
             Note("Розділ не знайдено")
             return@DsScreen
         }
-        // сітка категорій (3 у ряд) — як підкатегорії в каталозі; тап — фільтр, повторний тап — «Усі»
-        val cats = CatalogState.categoriesOf(section.id)
+        // сітка категорій (3 у ряд) + лінивий список товарів: перерахунок лише при
+        // зміні даних (dataVersion) або фільтрів (catFiltersVersion) — не на кожну рекомпозицію
+        val cats = remember(section.id, CatalogState.dataVersion) { CatalogState.categoriesOf(section.id) }
         val rows = cats.chunked(3)
         val needsExtraRow = rows.isEmpty() || rows.last().size == 3
-        rows.forEach { rowItems ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowItems.forEach { c ->
-                    CategoryCard(c.name, selCategory == c.id, Modifier.weight(1f)) {
-                        selCategory = if (selCategory == c.id) null else c.id
-                    }
-                }
-                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-        if (needsExtraRow) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CategoryCard("+ Категорія", false, Modifier.weight(1f)) { showAddCategory = true }
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.weight(1f))
-            }
-        }
-        // зведення активних фільтрів (живуть у Selected — спільні з екраном «Фільтри»)
         val priceActive = Selected.catPriceMin != null || Selected.catPriceMax != null
         val activeCount = Selected.catFilters.size + if (priceActive) 1 else 0
-        if (activeCount > 0) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "активні фільтри: $activeCount",
-                    fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    "скинути всі",
-                    fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.accBright,
-                    modifier = Modifier.clickable {
-                        Selected.catFilters = emptyMap()
-                        Selected.catPriceMin = null
-                        Selected.catPriceMax = null
-                    },
-                )
-            }
+        val list = remember(section.id, selCategory, Selected.catFiltersVersion, CatalogState.dataVersion) {
+            CatalogState.filteredItems(section.id, selCategory, Selected.catFilters, Selected.catPriceMin, Selected.catPriceMax)
         }
-        val list = CatalogState.filteredItems(
-            section.id, selCategory, Selected.catFilters, Selected.catPriceMin, Selected.catPriceMax,
-        )
-        InfoRow {
-            Text("знайдено: ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-            Text("${list.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
-            Text(" ${plural(list.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
-        }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
-            list.forEachIndexed { i, item ->
-                CatalogItemRow(item, cart = true) {
-                    Selected.catItem = item.id
-                    nav.go(Screen.SHOP_ITEM)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            rows.forEachIndexed { rIdx, rowItems ->
+                item(key = "cg$rIdx") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { c ->
+                            CategoryCard(c.name, selCategory == c.id, Modifier.weight(1f)) {
+                                selCategory = if (selCategory == c.id) null else c.id
+                            }
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
-                if (i < list.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
             }
+            if (needsExtraRow) {
+                item(key = "cgadd") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CategoryCard("+ Категорія", false, Modifier.weight(1f)) { showAddCategory = true }
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            if (activeCount > 0) {
+                item(key = "fsum") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "активні фільтри: $activeCount",
+                            fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "скинути всі",
+                            fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.accBright,
+                            modifier = Modifier.clickable {
+                                Selected.catFilters = emptyMap()
+                                Selected.catPriceMin = null
+                                Selected.catPriceMax = null
+                            },
+                        )
+                    }
+                }
+            }
+            item(key = "info") {
+                InfoRow {
+                    Text("знайдено: ", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                    Text("${list.size}", fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = C.accBright)
+                    Text(" ${plural(list.size, "товар", "товари", "товарів")}", fontFamily = monoFamily(), fontSize = 11.5.sp, color = C.muted)
+                }
+            }
+            items(list, key = { "c${it.id}" }) { item ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(C.card)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    CatalogItemRow(item, cart = true) {
+                        Selected.catItem = item.id
+                        nav.go(Screen.SHOP_ITEM)
+                    }
+                }
+            }
+            if (list.isEmpty()) item(key = "empty") { Note("товарів ще немає — додайте перший кнопкою внизу") }
+            item(key = "note") { Note("фільтри — кнопкою у шапці: характеристики розділу стають фільтрами") }
         }
-        if (list.isEmpty()) Note("товарів ще немає — додайте перший кнопкою внизу")
-        Note("фільтри — олівцем у шапці: характеристики розділу стають фільтрами")
     }
     if (showAddItem && section != null) {
         CatalogItemDialog(
@@ -619,100 +641,123 @@ fun CatalogFiltersScreen(nav: NavState) {
     var maxText by remember { mutableStateOf(Selected.catPriceMax?.toString() ?: "") }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
 
+    // рахунок результату: один раз на зміну фільтрів/ціни/даних (не на кожну рекомпозицію bottomBar)
+    val result: List<CatalogItem> = if (section != null)
+        remember(section.id, Selected.catFiltersVersion, minText, maxText, CatalogState.dataVersion) {
+            CatalogState.filteredItems(section.id, null, Selected.catFilters, minText.toIntOrNull(), maxText.toIntOrNull())
+        } else emptyList()
+
     DsScreen(
         title = "Фільтри",
         onBack = { nav.back() },
         bottomBar = {
             if (section != null) {
-                val result = CatalogState.filteredItems(
-                    section.id, null, Selected.catFilters, minText.toIntOrNull(), maxText.toIntOrNull(),
-                )
                 PillButton(
                     "Показати ${result.size} ${plural(result.size, "товар", "товари", "товарів")}",
                     onClick = { nav.back() },
                 )
             }
         },
+        scrollable = false,
     ) {
         if (section == null) {
             Note("Розділ не знайдено")
             return@DsScreen
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(13.dp)) {
-            Text("ЦІНА, ₴", fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                InputField(
-                    "Від", minText,
-                    { minText = it; Selected.catPriceMin = it.toIntOrNull() },
-                    placeholder = "0", numeric = true, modifier = Modifier.weight(1f),
-                )
-                InputField(
-                    "До", maxText,
-                    { maxText = it; Selected.catPriceMax = it.toIntOrNull() },
-                    placeholder = "без обмеження", numeric = true, modifier = Modifier.weight(1f),
-                )
+        // значення характеристик — один раз на зміну даних, не на кожну рекомпозицію чіпа
+        val attrGroups = remember(section.id, CatalogState.dataVersion) {
+            section.attrs.mapNotNull { attr ->
+                val values = CatalogState.attributeValues(section.id, attr)
+                if (values.isEmpty()) null else attr to values
             }
         }
-        // групи характеристик — картками, як у великих каталогах; значення чіпами
-        section.attrs.forEach { attr ->
-            val values = CatalogState.attributeValues(section.id, attr)
-            if (values.isEmpty()) return@forEach
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(C.card)
-                    .padding(13.dp),
-            ) {
-                Text(attr.uppercase(), fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = C.onBg)
-                FlowRow(
-                    Modifier.padding(top = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val shownValues = if (attr in expanded) values else values.take(8)
-                    shownValues.forEach { v ->
-                        val selected = Selected.catFilters[attr]?.contains(v) == true
-                        Chip(v, selected = selected) {
-                            val cur = Selected.catFilters[attr] ?: emptySet()
-                            Selected.catFilters = if (selected) {
-                                val next = cur - v
-                                if (next.isEmpty()) Selected.catFilters - attr else Selected.catFilters + (attr to next)
-                            } else {
-                                Selected.catFilters + (attr to (cur + v))
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "price") {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(13.dp)) {
+                    Text("ЦІНА, ₴", fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        InputField(
+                            "Від", minText,
+                            { minText = it; Selected.catPriceMin = it.toIntOrNull() },
+                            placeholder = "0", numeric = true, modifier = Modifier.weight(1f),
+                        )
+                        InputField(
+                            "До", maxText,
+                            { maxText = it; Selected.catPriceMax = it.toIntOrNull() },
+                            placeholder = "без обмеження", numeric = true, modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            // групи характеристик — картками, як у великих каталогах; значення чіпами
+            attrGroups.forEach { (attr, values) ->
+                item(key = "f$attr") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(C.card)
+                            .padding(13.dp),
+                    ) {
+                        Text(attr.uppercase(), fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = C.onBg)
+                        FlowRow(
+                            Modifier.padding(top = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val shownValues = if (attr in expanded) values else values.take(8)
+                            shownValues.forEach { v ->
+                                val selected = Selected.catFilters[attr]?.contains(v) == true
+                                Chip(v, selected = selected) {
+                                    val cur = Selected.catFilters[attr] ?: emptySet()
+                                    Selected.catFilters = if (selected) {
+                                        val next = cur - v
+                                        if (next.isEmpty()) Selected.catFilters - attr else Selected.catFilters + (attr to next)
+                                    } else {
+                                        Selected.catFilters + (attr to (cur + v))
+                                    }
+                                }
+                            }
+                        }
+                        if (values.size > 8) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .clickable { expanded = if (attr in expanded) expanded - attr else expanded + attr },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (attr in expanded) "Згорнути" else "Дивитись всі (${values.size})",
+                                    fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = C.accBright,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = C.accBright, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
-                if (values.size > 8) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .clickable { expanded = if (attr in expanded) expanded - attr else expanded + attr },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (attr in expanded) "Згорнути" else "Дивитись всі (${values.size})",
-                            fontFamily = monoFamily(), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = C.accBright,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = C.accBright, modifier = Modifier.size(16.dp))
-                    }
+            }
+            item(key = "reset") {
+                Pill2Button("Скинути фільтри", Icons.Rounded.Close, ghost = true, modifier = Modifier.fillMaxWidth()) {
+                    Selected.catFilters = emptyMap()
+                    Selected.catPriceMin = null
+                    Selected.catPriceMax = null
+                    minText = ""
+                    maxText = ""
+                    expanded = emptySet()
                 }
             }
-        }
-        if (section.attrs.isEmpty()) Note("характеристик у розділу немає — додайте їх олівцем у шапці розділу")
-        Pill2Button("Скинути фільтри", Icons.Rounded.Close, ghost = true, modifier = Modifier.fillMaxWidth()) {
-            Selected.catFilters = emptyMap()
-            Selected.catPriceMin = null
-            Selected.catPriceMax = null
-            minText = ""
-            maxText = ""
-            expanded = emptySet()
+            if (section.attrs.isEmpty()) item(key = "noattrs") {
+                Note("характеристик у розділу немає — додайте їх олівцем у шапці розділу")
+            }
         }
     }
 }

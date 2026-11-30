@@ -559,10 +559,11 @@ fun SalesHistoryScreen(nav: NavState) {
                 }
             }
         }
-        // чеки
+        // чеки (показуємо останні 100 — журнал росте щодня)
+        val shownReceipts = inPeriod.take(100)
         SectionHead("Чеки (${inPeriod.size})")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(horizontal = 14.dp)) {
-            inPeriod.forEachIndexed { i, r ->
+            shownReceipts.forEachIndexed { i, r ->
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -591,9 +592,10 @@ fun SalesHistoryScreen(nav: NavState) {
                         Badge(paymentLabel(r.payment), bg, tx, modifier = Modifier.padding(top = 3.dp))
                     }
                 }
-                if (i < inPeriod.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
+                if (i < shownReceipts.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(C.outlineVar))
             }
         }
+        if (inPeriod.size > 100) Note("показано останні 100 чеків з ${inPeriod.size}")
         if (inPeriod.isEmpty()) Note("продажів за період немає")
     }
 }

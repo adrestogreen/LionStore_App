@@ -1,6 +1,9 @@
 package lionstore.app.project.afm
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -83,6 +86,10 @@ object CatalogState {
     private var nextCategoryId = 1
     private var nextItemId = 1
 
+    /** Лічильник мутацій даних — remember-ключ для списків/фільтрів, щоб
+     *  перерахунок не виконувався на кожну рекомпозицію (швидкість фільтрів). */
+    var dataVersion by mutableIntStateOf(0); private set
+
     /** Хук синку: ServerState ставить його в режимі сервера — після кожної зміни write-through. */
     var afterChange: (() -> Unit)? = null
 
@@ -155,6 +162,7 @@ object CatalogState {
     }
 
     fun persist(afterChangeHook: Boolean = true) {
+        dataVersion++
         AfmFiles.write(FILE, runCatching { json.encodeToString(snapshot()) }.getOrDefault(""))
         if (afterChangeHook) afterChange?.invoke()
     }

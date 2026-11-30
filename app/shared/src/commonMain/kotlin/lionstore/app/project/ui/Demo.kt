@@ -1,6 +1,7 @@
 package lionstore.app.project.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -399,8 +400,14 @@ object Selected {
     var invItem: Int = 0               // індекс запису інвентаризації
     var catSection: Int = 0            // id розділу каталогу товарів
     var catItem: Int = 0               // id товару каталогу
-    var catFilters: Map<String, Set<String>> = emptyMap()  // активні фільтри характеристик розділу
-    var catPriceMin: Int? = null       // фільтр ціни «від»
-    var catPriceMax: Int? = null       // фільтр ціни «до»
+    // фільтри — у Selected, бо живуть між екранами «Розділ» ↔ «Фільтри»; зміни
+    // бамплять catFiltersVersion (Selected — не compose-стан, без цього чіпи не підсвічуються)
+    var catFilters: Map<String, Set<String>> = emptyMap()
+        set(value) { field = value; catFiltersVersion++ }
+    var catPriceMin: Int? = null
+        set(value) { field = value; catFiltersVersion++ }
+    var catPriceMax: Int? = null
+        set(value) { field = value; catFiltersVersion++ }
+    var catFiltersVersion by mutableIntStateOf(0)  // реактивний лічильник змін фільтрів
     var receiptId: Int = 0             // id чека продажу
 }

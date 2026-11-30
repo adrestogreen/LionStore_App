@@ -196,7 +196,7 @@ fun LoginScreen(nav: NavState) {
         )
         Spacer(Modifier.weight(1f))
         Text(
-            "v0.17.0 · ФОП Степанюк К.С.",
+            "v0.19.1 · ФОП Степанюк К.С.",
             fontFamily = monoFamily(), fontSize = 10.5.sp, color = C.muted,
             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
             textAlign = TextAlign.Center,
@@ -482,7 +482,7 @@ fun SettingsScreen(nav: NavState) {
         }
         SectionHead("Про додаток")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.card).padding(2.dp)) {
-            SettingsRow(Icons.Rounded.Schedule, "Версія", "", false, value = "0.17.0")
+            SettingsRow(Icons.Rounded.Schedule, "Версія", "", false, value = "0.19.1")
         }
     }
     if (confirmLogout) {
